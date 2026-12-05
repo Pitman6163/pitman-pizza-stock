@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pitman Pizza Stock Take</title>
+<meta name="theme-color" content="#b3261e">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍕</text></svg>">
+<style>
+  :root {
+    --brand: #b3261e; --brand-dark: #8c1d17; --bg: #f7f4ef; --card: #fff; --line: #e7e1d8;
+    --text: #1f1b16; --muted: #6f675d; --ok: #1e7a3c; --ok-bg: #e5f4ea; --low: #b3261e; --low-bg: #fbe9e7;
+    --todo-bg: #efebe5; --changed: #fff6d6;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  button { font: inherit; cursor: pointer; border: 0; border-radius: 10px; padding: 10px 16px;
+    background: var(--brand); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .6; cursor: default; }
+  button.secondary { background: var(--todo-bg); color: var(--text); }
+  button.link { background: none; color: var(--brand); padding: 4px 6px; font-weight: 500; }
+  input { font: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fff; color: var(--text); }
+  input:focus { outline: 2px solid var(--brand); outline-offset: -1px; }
+  [hidden] { display: none !important; }
+
+  /* Login */
+  .screen { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+  .login-card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 28px; width: 100%; max-width: 360px; display: grid; gap: 14px; }
+  .login-card h1 { margin: 0; font-size: 24px; text-align: center; }
+  .login-card .logo { font-size: 44px; text-align: center; }
+  .login-card label { display: grid; gap: 6px; font-weight: 600; font-size: 14px; }
+  .err { color: var(--low); margin: 0; min-height: 1.4em; font-size: 14px; }
+
+  /* Header + tabs */
+  .top { background: var(--brand); color: #fff; padding: 12px 16px; padding-top: max(12px, env(safe-area-inset-top));
+    display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .brand { font-weight: 700; font-size: 18px; }
+  .brand span { font-weight: 400; opacity: .85; }
+  .who { font-size: 14px; opacity: .95; white-space: nowrap; }
+  .who button.link { color: #fff; text-decoration: underline; }
+  .tabs { position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 1px solid var(--line);
+    display: flex; overflow-x: auto; scrollbar-width: none; }
+  .tabs button { background: none; color: var(--muted); border-radius: 0; padding: 14px 16px; white-space: nowrap;
+    border-bottom: 3px solid transparent; font-weight: 600; flex: 1 0 auto; }
+  .tabs button.active { color: var(--brand); border-bottom-color: var(--brand); }
+  .banner { background: #fff3cd; color: #6b5200; padding: 10px 16px; font-size: 14px; text-align: center; }
+
+  main { max-width: 820px; margin: 0 auto; padding: 16px 12px 120px; }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin: 4px 4px 12px; }
+  .head h2 { margin: 0; font-size: 22px; }
+  .meta { color: var(--muted); font-size: 14px; margin-top: 2px; }
+
+  .progress { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; }
+  .progress .nums { display: flex; justify-content: space-between; font-size: 14px; color: var(--muted); }
+  .progress .nums b { color: var(--text); }
+  .bar { height: 8px; background: var(--todo-bg); border-radius: 4px; margin-top: 8px; overflow: hidden; }
+  .bar div { height: 100%; background: var(--ok); width: 0; transition: width .2s; }
+
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .controls input { flex: 1 1 200px; }
+  .chips { display: flex; gap: 6px; }
+  .chips button { background: var(--card); color: var(--text); border: 1px solid var(--line); padding: 8px 12px; font-weight: 500; font-size: 14px; }
+  .chips button.on { background: var(--text); color: #fff; border-color: var(--text); }
+
+  details.cat { background: var(--card); border: 1px solid var(--line); border-radius: 14px; margin-bottom: 10px; overflow: hidden; }
+  details.cat summary { list-style: none; padding: 14px 16px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
+  details.cat summary::-webkit-details-marker { display: none; }
+  details.cat summary::after { content: "▾"; color: var(--muted); margin-left: 8px; transition: transform .15s; }
+  details.cat:not([open]) summary::after { transform: rotate(-90deg); }
+  details.cat summary .sub { color: var(--muted); font-weight: 500; font-size: 14px; margin-left: auto; }
+
+  .item { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name pill" "step step"; gap: 8px 12px;
+    padding: 12px 16px; border-top: 1px solid var(--line); align-items: center; }
+  @media (min-width: 560px) { .item { grid-template-columns: 1fr auto 110px; grid-template-areas: "name step pill"; } }
+  .item.changed { background: var(--changed); }
+  .item .name { grid-area: name; font-weight: 500; }
+  .item .name small { display: block; color: var(--muted); font-weight: 400; font-size: 13px; }
+  .stepper { grid-area: step; display: flex; align-items: center; gap: 6px; }
+  .stepper input { width: 84px; text-align: center; padding: 10px 6px; font-size: 18px; font-variant-numeric: tabular-nums; }
+  .stepper button { width: 44px; height: 44px; padding: 0; font-size: 22px; background: var(--todo-bg); color: var(--text); }
+  .pill { grid-area: pill; justify-self: end; font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+  .item[data-state="todo"] .pill { background: var(--todo-bg); color: var(--muted); }
+  .item[data-state="low"] .pill { background: var(--low-bg); color: var(--low); }
+  .item[data-state="ok"] .pill { background: var(--ok-bg); color: var(--ok); }
+
+  .footer-actions { text-align: center; margin-top: 24px; }
+
+  .savebar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: var(--card); border-top: 1px solid var(--line);
+    padding: 12px 16px; padding-bottom: max(12px, env(safe-area-inset-bottom)); display: flex; gap: 10px; align-items: center;
+    box-shadow: 0 -4px 16px rgba(0,0,0,.06); }
+  .savebar span { flex: 1; font-weight: 600; }
+  .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 90px; z-index: 20; background: var(--text); color: #fff;
+    padding: 10px 16px; border-radius: 10px; font-size: 15px; max-width: 90vw; box-shadow: 0 4px 16px rgba(0,0,0,.2); }
+  .toast.bad { background: var(--low); }
+
+  /* Order list */
+  .note { background: #fff3cd; color: #6b5200; border-radius: 12px; padding: 10px 14px; font-size: 14px; margin-bottom: 12px; }
+  .order-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 12px 16px; border-top: 1px solid var(--line); }
+  .order-row .need { font-weight: 700; color: var(--low); font-size: 18px; text-align: right; }
+  .order-row .detail { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
+  .empty { text-align: center; color: var(--muted); padding: 40px 16px; }
+  .loading { text-align: center; color: var(--muted); padding: 60px 16px; }
+</style>
+<script src="config.js"></script>
+</head>
+<body>
+
+<div id="login" class="screen" hidden>
+  <form class="login-card" id="loginForm">
+    <div class="logo">🍕</div>
+    <h1>Pitman Pizza<br>Stock Take</h1>
+    <label>Your name<input id="lName" required autocomplete="given-name" maxlength="40"></label>
+    <label>Shop PIN<input id="lPin" type="password" inputmode="numeric" required autocomplete="off"></label>
+    <button id="lBtn">Start counting</button>
+    <p class="err" id="lErr"></p>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header class="top">
+    <div class="brand">Pitman Pizza <span>Stock Take</span></div>
+    <div class="who"><span id="whoName"></span> · <button class="link" id="signOut">Sign out</button></div>
+  </header>
+  <nav class="tabs" id="tabs"></nav>
+  <div class="banner" id="demoBanner" hidden>Demo mode: not connected to the Google Sheet yet, so nothing is saved.</div>
+  <main id="view"></main>
+  <div class="savebar" id="savebar" hidden>
+    <span id="saveMsg"></span>
+    <button class="secondary" id="discardBtn">Undo</button>
+    <button id="saveBtn">Save counts</button>
+  </div>
+  <div class="toast" id="toast" hidden></div>
+</div>
+
+<script>
+const CFG = window.STOCK_CONFIG || {};
+const DEMO = !CFG.SCRIPT_URL;
+const SITES = ["Bedlington", "Morpeth", "Bunker"];
+const ORDER = "Order list";
+const $ = id => document.getElementById(id);
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+
+let auth = load("auth", null);              // { name, pin }
+let current = localStorage.getItem("tab") || SITES[0];
+const cache = {};                           // site -> { items, status }
+const edits = load("edits", {});            // site -> { row: count|null } not yet saved
+let filter = "all", search = "";
+let rowEls = [];
+
+const persistEdits = () => localStorage.setItem("edits", JSON.stringify(edits));
+const round = n => Math.round(n * 100) / 100;
+const fmt = n => n == null ? "" : String(round(n));
+
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v != null && v !== false) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c instanceof Node ? c : String(c));
+  return e;
+}
+
+function toast(msg, bad) {
+  const t = $("toast");
+  t.textContent = msg; t.className = "toast" + (bad ? " bad" : ""); t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, bad ? 6000 : 3000);
+}
+
+function when(iso) {
+  const d = new Date(iso), now = new Date();
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return "today " + time;
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return "yesterday " + time;
+  return d.toLocaleDateString([], { day: "numeric", month: "short" }) + " " + time;
+}
+
+/* ---------- Talking to the Google Sheet ---------- */
+async function api(action, extra = {}) {
+  if (DEMO) return demoApi(action, extra);
+  let res, j;
+  try {
+    res = await fetch(CFG.SCRIPT_URL, { method: "POST", body: JSON.stringify({ action, pin: auth?.pin, name: auth?.name, ...extra }) });
+    j = await res.json();
+  } catch {
+    throw new Error("Couldn't reach the Google Sheet. Check your signal and try again.");
+  }
+  if (!j.ok) throw new Error(j.error || "Something went wrong");
+  return j.data;
+}
+
+/* Demo data so the site can be tried before it's connected */
+const demo = (() => {
+  const base = [
+    ["Dry Store","Flour Red (25kg Bag)",5],["Dry Store","Tins of Tomatoes",18],["Dry Store","EV Olive Oil (5 litre)",2],["Dry Store","Oregano",2],
+    ["Cold Store – Unprepped","Dough Balls",120],["Cold Store – Unprepped","Mozzarella (Bags)",10],["Cold Store – Unprepped","Pepperoni",6],
+    ["Frozen Stores","Fries (Bags)",8],["Fresh Herbs","Basil Plant",3],["Cleaning","Blue Gloves",4],["Non-consumables","Pizza Boxes (100 Pack)",6]];
+  const db = {};
+  SITES.forEach((s, si) => db[s] = { site: s, status: null, items: base.map((b, i) => ({
+    row: i + 2, category: b[0], item: b[1], par: b[2],
+    count: si === 2 ? null : Math.round(b[2] * (0.3 + ((i * 7 + si * 3) % 10) / 10)) })) });
+  return db;
+})();
+async function demoApi(action, x) {
+  await new Promise(r => setTimeout(r, 250));
+  if (action === "status") return { sites: SITES, status: {} };
+  if (action === "site") return structuredClone(demo[x.site]);
+  if (action === "save") {
+    const d = demo[x.site];
+    x.counts.forEach(c => { const it = d.items.find(i => i.row === c.row); if (it) it.count = c.count; });
+    d.status = { by: auth.name, at: new Date().toISOString(), n: x.counts.length };
+    return structuredClone(d);
+  }
+  if (action === "combined") {
+    return { sites: SITES, rows: demo[SITES[0]].items.map((it, i) => {
+      const counts = SITES.map(s => demo[s].items[i].count);
+      const par = SITES.reduce((a, s) => a + demo[s].items[i].par, 0);
+      const stock = counts.reduce((a, c) => a + (c || 0), 0);
+      return { category: it.category, item: it.item, counts, par, stock,
+        need: counts.every(c => c != null) ? Math.max(par - stock, 0) : null };
+    }) };
+  }
+}
+
+/* ---------- Sign in ---------- */
+$("loginForm").onsubmit = async e => {
+  e.preventDefault();
+  auth = { name: $("lName").value.trim(), pin: $("lPin").value.trim() };
+  $("lBtn").disabled = true; $("lErr").textContent = "";
+  try {
+    await api("status");
+    localStorage.setItem("auth", JSON.stringify(auth));
+    showApp();
+  } catch (err) {
+    auth = null; $("lErr").textContent = err.message;
+  } finally { $("lBtn").disabled = false; }
+};
+
+$("signOut").onclick = () => {
+  if (Object.values(edits).some(e => Object.keys(e).length) && !confirm("You have counts that aren't saved yet. Sign out anyway?")) return;
+  localStorage.removeItem("auth"); auth = null; location.reload();
+};
+
+function showApp() {
+  $("login").hidden = true; $("app").hidden = false;
+  $("whoName").textContent = auth.name;
+  $("demoBanner").hidden = !DEMO;
+  openTab(SITES.concat(ORDER).includes(current) ? current : SITES[0]);
+}
+
+/* ---------- Tabs ---------- */
+function renderTabs() {
+  $("tabs").replaceChildren(...SITES.concat(ORDER).map(name => {
+    const n = Object.keys(edits[name] || {}).length;
+    return el("button", { class: name === current ? "active" : "", onclick: () => openTab(name) },
+      name + (n ? ` (${n})` : ""));
+  }));
+}
+
+async function openTab(name, force) {
+  current = name; localStorage.setItem("tab", name);
+  renderTabs(); updateSaveBar();
+  window.scrollTo(0, 0);
+  if (name === ORDER) return renderOrder();
+  if (!cache[name] || force) {
+    $("view").replaceChildren(el("div", { class: "loading" }, "Loading " + name + "…"));
+    try { cache[name] = await api("site", { site: name }); }
+    catch (err) { return showError(err, () => openTab(name, true)); }
+    if (current !== name) return;
+  }
+  renderSite(name);
+}
+
+function showError(err, retry) {
+  $("view").replaceChildren(el("div", { class: "empty" }, err.message, el("br"), el("br"),
+    el("button", { onclick: retry }, "Try again")));
+  if (/PIN/i.test(err.message)) { localStorage.removeItem("auth"); setTimeout(() => location.reload(), 1500); }
+}
+
+/* ---------- A site's count ---------- */
+function renderSite(site) {
+  const data = cache[site];
+  const ed = edits[site] ||= {};
+  // drop leftover edits that already match the sheet
+  for (const it of data.items) if (it.row in ed && ed[it.row] === it.count) delete ed[it.row];
+  persistEdits();
+
+  const st = data.status;
+  const head = el("div", { class: "head" },
+    el("div", {}, el("h2", {}, site),
+      el("div", { class: "meta" }, st ? `Last saved by ${st.by}, ${when(st.at)}` : "No counts saved from the website yet")),
+    el("button", { class: "link", onclick: () => {
+      if (Object.keys(ed).length && !confirm("Reload from the sheet? Your unsaved changes stay on this phone.")) return;
+      openTab(site, true);
+    } }, "↻ Refresh"));
+
+  const progress = el("div", { class: "progress" },
+    el("div", { class: "nums" }, el("span", { id: "pCounted" }), el("span", { id: "pLow" })),
+    el("div", { class: "bar" }, el("div", { id: "pBar" })));
+
+  const searchBox = el("input", { type: "search", placeholder: "Find an item…", value: search,
+    oninput: e => { search = e.target.value; applyFilter(); } });
+  const chips = el("div", { class: "chips" }, ...[["all", "All"], ["todo", "Not counted"], ["low", "Below par"]].map(([k, label]) =>
+    el("button", { class: filter === k ? "on" : "", onclick: e => {
+      filter = k; chips.querySelectorAll("button").forEach(b => b.classList.toggle("on", b === e.currentTarget)); applyFilter();
+    } }, label)));
+
+  rowEls = [];
+  const cats = [];
+  const byCat = new Map();
+  data.items.forEach(it => { if (!byCat.has(it.category)) byCat.set(it.category, []); byCat.get(it.category).push(it); });
+  const openCats = load("open_" + site, null);
+  for (const [cat, items] of byCat) {
+    const sub = el("span", { class: "sub" });
+    const det = el("details", { class: "cat", open: openCats ? openCats.includes(cat) : true },
+      el("summary", {}, cat, sub), ...items.map(it => { const r = rowEl(site, it); r._sub = sub; rowEls.push(r); return r; }));
+    det.addEventListener("toggle", () => {
+      const open = [...document.querySelectorAll("details.cat")].filter(d => d.open).map(d => d.dataset.cat);
+      localStorage.setItem("open_" + site, JSON.stringify(open));
+    });
+    det.dataset.cat = cat; det._sub = sub;
+    cats.push(det);
+  }
+
+  const clearBtn = el("div", { class: "footer-actions" },
+    el("button", { class: "secondary", onclick: () => clearSite(site) }, "Start a new count (clear all " + site + " counts)"));
+
+  $("view").replaceChildren(head, progress, el("div", { class: "controls" }, searchBox, chips), ...cats, clearBtn);
+  rowEls.forEach(r => r._refresh());
+  updateSummary();
+  applyFilter();
+}
+
+function rowEl(site, it) {
+  const ed = edits[site];
+  const val = () => (it.row in ed) ? ed[it.row] : it.count;
+  const input = el("input", { type: "number", inputmode: "decimal", step: "any", min: "0", value: fmt(val()),
+    "aria-label": "Count for " + it.item, placeholder: "–" });
+  const pill = el("span", { class: "pill" });
+  const r = el("div", { class: "item" },
+    el("div", { class: "name" }, it.item, el("small", {}, "Par " + fmt(it.par))),
+    el("div", { class: "stepper" },
+      el("button", { type: "button", "aria-label": "One less " + it.item, onclick: () => bump(-1) }, "−"),
+      input,
+      el("button", { type: "button", "aria-label": "One more " + it.item, onclick: () => bump(1) }, "+")),
+    pill);
+
+  function set(v) {
+    if (v === it.count) delete ed[it.row]; else ed[it.row] = v;
+    persistEdits(); r._refresh(); updateSummary();
+  }
+  function bump(d) { const v = round(Math.max(0, (val() ?? 0) + d)); input.value = fmt(v); set(v); }
+  input.addEventListener("input", () => {
+    const t = input.value.trim();
+    if (t === "") return set(null);
+    const n = Number(t);
+    if (!isNaN(n) && n >= 0) set(round(n));
+  });
+  input.addEventListener("focus", () => input.select());
+
+  r._it = it; r._val = val;
+  r._refresh = () => {
+    const v = val();
+    r.classList.toggle("changed", it.row in ed);
+    r.dataset.state = v == null ? "todo" : v < it.par ? "low" : "ok";
+    pill.textContent = v == null ? "Not counted" : v < it.par ? "Need " + fmt(it.par - v) : "OK";
+  };
+  return r;
+}
+
+function updateSummary() {
+  if (current === ORDER || !rowEls.length) return;
+  const total = rowEls.length;
+  const counted = rowEls.filter(r => r._val() != null).length;
+  const low = rowEls.filter(r => r.dataset.state === "low").length;
+  $("pCounted").innerHTML = `<b>${counted}</b> of ${total} counted`;
+  $("pLow").innerHTML = `<b>${low}</b> below par`;
+  $("pBar").style.width = (counted / total * 100) + "%";
+  document.querySelectorAll("details.cat").forEach(d => {
+    const rows = rowEls.filter(r => r.parentElement === d);
+    const c = rows.filter(r => r._val() != null).length;
+    d._sub.textContent = `${c}/${rows.length}`;
+  });
+  renderTabs(); updateSaveBar();
+}
+
+function applyFilter() {
+  const q = search.trim().toLowerCase();
+  rowEls.forEach(r => {
+    const okFilter = filter === "all" || r.dataset.state === filter;
+    r.hidden = !(okFilter && (!q || r._it.item.toLowerCase().includes(q)));
+  });
+  document.querySelectorAll("details.cat").forEach(d => {
+    const any = rowEls.some(r => r.parentElement === d && !r.hidden);
+    d.hidden = !any;
+    if ((q || filter !== "all") && any) d.open = true;
+  });
+}
+
+function updateSaveBar() {
+  const n = current === ORDER ? 0 : Object.keys(edits[current] || {}).length;
+  $("savebar").hidden = n === 0;
+  $("saveMsg").textContent = `${n} change${n === 1 ? "" : "s"} not saved`;
+}
+
+async function sendCounts(site, counts, msg) {
+  const btn = $("saveBtn");
+  btn.disabled = true; btn.textContent = "Saving…";
+  try {
+    cache[site] = await api("save", { site, counts });
+    edits[site] = {}; persistEdits();
+    if (current === site) renderSite(site);
+    toast(msg);
+  } catch (err) {
+    toast(err.message, true);
+  } finally { btn.disabled = false; btn.textContent = "Save counts"; updateSaveBar(); renderTabs(); }
+}
+
+$("saveBtn").onclick = () => {
+  const site = current, ed = edits[site] || {};
+  const counts = Object.keys(ed).map(row => {
+    const it = cache[site].items.find(i => i.row === Number(row));
+    return it && { row: it.row, item: it.item, count: ed[row] };
+  }).filter(Boolean);
+  if (counts.length) sendCounts(site, counts, `Saved ${counts.length} count${counts.length === 1 ? "" : "s"} for ${site}`);
+};
+
+$("discardBtn").onclick = () => {
+  if (!confirm("Undo your unsaved changes for " + current + "?")) return;
+  edits[current] = {}; persistEdits(); renderSite(current);
+};
+
+function clearSite(site) {
+  if (!confirm(`Clear every count for ${site} in the sheet so a fresh count can start? Par levels are kept.`)) return;
+  const counts = cache[site].items.filter(it => it.count != null).map(it => ({ row: it.row, item: it.item, count: null }));
+  if (!counts.length) { edits[site] = {}; persistEdits(); renderSite(site); return toast("Already clear"); }
+  sendCounts(site, counts, `${site} cleared, ready for a new count`);
+}
+
+/* ---------- Order list (Combined Stock tab) ---------- */
+async function renderOrder() {
+  $("view").replaceChildren(el("div", { class: "loading" }, "Working out the order…"));
+  let d;
+  try { d = await api("combined"); } catch (err) { return showError(err, renderOrder); }
+  if (current !== ORDER) return;
+
+  const need = d.rows.filter(r => r.need > 0);
+  const missing = d.sites.map((s, i) => [s, d.rows.filter(r => r.counts[i] == null).length]).filter(([, n]) => n);
+
+  const byCat = new Map();
+  need.forEach(r => { if (!byCat.has(r.category)) byCat.set(r.category, []); byCat.get(r.category).push(r); });
+
+  const copy = () => {
+    const date = new Date().toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+    let text = `Pitman Pizza order – ${date}\n`;
+    for (const [cat, rows] of byCat) text += `\n${cat}\n` + rows.map(r => `• ${r.item}: ${fmt(r.need)}`).join("\n") + "\n";
+    navigator.clipboard.writeText(text).then(() => toast("Order list copied"), () => toast("Couldn't copy on this device", true));
+  };
+
+  $("view").replaceChildren(
+    el("div", { class: "head" },
+      el("div", {}, el("h2", {}, "Order list"),
+        el("div", { class: "meta" }, `${need.length} item${need.length === 1 ? "" : "s"} below par across all sites`)),
+      el("div", {}, need.length ? el("button", { onclick: copy }, "Copy") : null,
+        el("button", { class: "link", onclick: renderOrder }, "↻"))),
+    missing.length ? el("div", { class: "note" },
+      "Some items can't be totalled until every site has counted them. Still to count: ",
+      missing.map(([s, n]) => `${s} (${n} item${n === 1 ? "" : "s"})`).join(", ") + ".") : null,
+    need.length ? null : el("div", { class: "empty" }, "Nothing to order right now."),
+    ...[...byCat].map(([cat, rows]) => el("details", { class: "cat", open: true },
+      el("summary", {}, cat, el("span", { class: "sub" }, rows.length)),
+      ...rows.map(r => el("div", { class: "order-row" },
+        el("div", {}, el("b", {}, r.item)),
+        el("div", { class: "need" }, "Order " + fmt(r.need)),
+        el("div", { class: "detail" },
+          d.sites.map((s, i) => `${s} ${r.counts[i] == null ? "–" : fmt(r.counts[i])}`).join(" · ") +
+          ` · Total ${fmt(r.stock)} of ${fmt(r.par)} par`)))))
+  );
+}
+
+/* ---------- Start ---------- */
+if (auth) showApp(); else $("login").hidden = false;
+</script>
+</body>
+</html>
