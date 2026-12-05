@@ -112,7 +112,6 @@
     <div class="logo">🍕</div>
     <h1>Pitman Pizza<br>Stock Take</h1>
     <label>Your name<input id="lName" required autocomplete="given-name" maxlength="40"></label>
-    <label>Shop PIN<input id="lPin" type="password" inputmode="numeric" required autocomplete="off"></label>
     <button id="lBtn">Start counting</button>
     <p class="err" id="lErr"></p>
   </form>
@@ -145,7 +144,7 @@ function setSites(list) {
   if (Array.isArray(list) && list.length) { SITES = list; localStorage.setItem("sites", JSON.stringify(list)); }
 }
 
-let auth = load("auth", null);              // { name, pin }
+let auth = load("auth", null);              // { name }
 let current = localStorage.getItem("tab") || SITES[0];
 const cache = {};                           // site -> { items, status }
 const edits = load("edits", {});            // site -> { row: count|null } not yet saved
@@ -187,7 +186,7 @@ async function api(action, extra = {}) {
   if (DEMO) return demoApi(action, extra);
   let res, j;
   try {
-    res = await fetch(CFG.SCRIPT_URL, { method: "POST", body: JSON.stringify({ action, pin: auth?.pin, name: auth?.name, ...extra }) });
+    res = await fetch(CFG.SCRIPT_URL, { method: "POST", body: JSON.stringify({ action, pin: CFG.ACCESS_CODE, name: auth?.name, ...extra }) });
     j = await res.json();
   } catch {
     throw new Error("Couldn't reach the Google Sheet. Check your signal and try again.");
@@ -232,7 +231,7 @@ async function demoApi(action, x) {
 /* ---------- Sign in ---------- */
 $("loginForm").onsubmit = async e => {
   e.preventDefault();
-  auth = { name: $("lName").value.trim(), pin: $("lPin").value.trim() };
+  auth = { name: $("lName").value.trim() };
   $("lBtn").disabled = true; $("lErr").textContent = "";
   try {
     setSites((await api("status")).sites);
@@ -253,12 +252,12 @@ function showApp() {
   $("whoName").textContent = auth.name;
   $("demoBanner").hidden = !DEMO;
   openTab(SITES.concat(ORDER).includes(current) ? current : SITES[0]);
-  // Pick up shop-list or PIN changes made in the sheet since last visit.
+  // Pick up shop-list changes made in the sheet since last visit.
   api("status").then(d => {
     const before = JSON.stringify(SITES);
     setSites(d.sites);
     if (JSON.stringify(SITES) !== before) openTab(SITES.concat(ORDER).includes(current) ? current : SITES[0]);
-  }).catch(err => { if (/PIN/i.test(err.message)) { localStorage.removeItem("auth"); location.reload(); } });
+  }).catch(() => {});
 }
 
 /* ---------- Tabs ---------- */
@@ -287,7 +286,6 @@ async function openTab(name, force) {
 function showError(err, retry) {
   $("view").replaceChildren(el("div", { class: "empty" }, err.message, el("br"), el("br"),
     el("button", { onclick: retry }, "Try again")));
-  if (/PIN/i.test(err.message)) { localStorage.removeItem("auth"); setTimeout(() => location.reload(), 1500); }
 }
 
 /* ---------- A site's count ---------- */
