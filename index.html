@@ -137,10 +137,13 @@
 <script>
 const CFG = window.STOCK_CONFIG || {};
 const DEMO = !CFG.SCRIPT_URL;
-const SITES = ["Bedlington", "Morpeth", "Bunker"];
 const ORDER = "Order list";
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+let SITES = load("sites", ["Bedlington", "Morpeth", "Bunker"]);   // refreshed from the sheet's Settings tab
+function setSites(list) {
+  if (Array.isArray(list) && list.length) { SITES = list; localStorage.setItem("sites", JSON.stringify(list)); }
+}
 
 let auth = load("auth", null);              // { name, pin }
 let current = localStorage.getItem("tab") || SITES[0];
@@ -232,7 +235,7 @@ $("loginForm").onsubmit = async e => {
   auth = { name: $("lName").value.trim(), pin: $("lPin").value.trim() };
   $("lBtn").disabled = true; $("lErr").textContent = "";
   try {
-    await api("status");
+    setSites((await api("status")).sites);
     localStorage.setItem("auth", JSON.stringify(auth));
     showApp();
   } catch (err) {
@@ -250,6 +253,12 @@ function showApp() {
   $("whoName").textContent = auth.name;
   $("demoBanner").hidden = !DEMO;
   openTab(SITES.concat(ORDER).includes(current) ? current : SITES[0]);
+  // Pick up shop-list or PIN changes made in the sheet since last visit.
+  api("status").then(d => {
+    const before = JSON.stringify(SITES);
+    setSites(d.sites);
+    if (JSON.stringify(SITES) !== before) openTab(SITES.concat(ORDER).includes(current) ? current : SITES[0]);
+  }).catch(err => { if (/PIN/i.test(err.message)) { localStorage.removeItem("auth"); location.reload(); } });
 }
 
 /* ---------- Tabs ---------- */
