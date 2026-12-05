@@ -16,8 +16,9 @@ Until `config.js` has a script address, the site runs in demo mode with sample d
 ## Connecting it to the sheet (one-time)
 
 1. Open the Google Sheet → **Extensions → Apps Script**.
-2. Delete what's there, paste in everything from `apps-script/Code.gs`, and change `PIN` at the top
-   to the shop PIN you want staff to use. Save.
+2. Delete what's there, paste in everything from `apps-script/Code.gs`, and save.
+   The shop PIN and the list of sites live in the sheet's **Settings** tab, so they can be
+   changed there at any time without redeploying.
 3. **Deploy → New deployment** → type **Web app**. Set *Execute as:* **Me**, *Who has access:* **Anyone**.
    Click **Deploy** and allow access when Google asks.
 4. Copy the **Web app URL** (ends in `/exec`) and paste it into `config.js` between the quotes.
