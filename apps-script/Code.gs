@@ -1,18 +1,21 @@
 /**
  * Pitman Pizza Stock Take: connects the website to this Google Sheet.
  *
- * Paste this whole file into Extensions → Apps Script in the "Pitman Pizza Stock Take"
- * sheet, change the PIN below, then Deploy → New deployment → Web app
- * (Execute as: Me, Who has access: Anyone). Copy the web app URL into config.js.
+ * Settings live in the sheet's "Settings" tab, not in this code, so they can be
+ * changed without touching Apps Script:
+ *   Shop PIN | (your PIN)
+ *   Sites    | Bedlington, Morpeth, Bunker
+ *
+ * Paste this whole file into Extensions → Apps Script, then
+ * Deploy → Manage deployments → ✏️ → Version: New version → Deploy.
  */
 
-const PIN = 'CHANGE-ME';          // the shop PIN staff type into the website
-const SITES = ['Bedlington', 'Morpeth', 'Bunker'];
+const SETTINGS = 'Settings';
 const COMBINED = 'Combined Stock';
 const LOG = 'Count Log';
 
-// Columns on each site tab: A Category, B Stock item, C Par level, D In stock, E NEED
-const COL_ITEM = 2, COL_PAR = 3, COL_COUNT = 4;
+// Columns on each site tab: A Category, B Stock item, C Par level, D In stock
+const COL_ITEM = 2, COL_COUNT = 4;
 
 function doGet() {
   return json_({ ok: true, data: 'Pitman Pizza stock take is running.' });
@@ -21,14 +24,15 @@ function doGet() {
 function doPost(e) {
   try {
     const body = JSON.parse(e.postData.contents || '{}');
-    if (PIN === 'CHANGE-ME') throw new Error('Set a PIN at the top of the Apps Script first.');
-    if (String(body.pin) !== String(PIN)) throw new Error('Wrong PIN');
+    const cfg = settings_();
+    if (!cfg.pin) throw new Error('No Shop PIN set in the Settings tab.');
+    if (String(body.pin || '').trim() !== cfg.pin) throw new Error('Wrong PIN');
 
     switch (body.action) {
-      case 'status':   return json_({ ok: true, data: { sites: SITES, status: status_() } });
-      case 'site':     return json_({ ok: true, data: site_(body.site) });
-      case 'save':     return json_({ ok: true, data: save_(body) });
-      case 'combined': return json_({ ok: true, data: combined_() });
+      case 'status':   return json_({ ok: true, data: { sites: cfg.sites, status: status_(cfg.sites) } });
+      case 'site':     return json_({ ok: true, data: site_(body.site, cfg) });
+      case 'save':     return json_({ ok: true, data: save_(body, cfg) });
+      case 'combined': return json_({ ok: true, data: combined_(cfg) });
       default: throw new Error('Unknown action');
     }
   } catch (err) {
@@ -46,8 +50,18 @@ function tab_(name) {
   return sh;
 }
 
-function checkSite_(site) {
-  if (SITES.indexOf(site) < 0) throw new Error('Unknown site: ' + site);
+/** Reads the Settings tab: column A = setting name, column B = value. */
+function settings_() {
+  const rows = tab_(SETTINGS).getDataRange().getDisplayValues();
+  const map = {};
+  rows.forEach(function (r) { if (r[0]) map[String(r[0]).trim().toLowerCase()] = String(r[1] || '').trim(); });
+  const sites = (map['sites'] || '').split(',').map(function (s) { return s.trim(); }).filter(String);
+  if (!sites.length) throw new Error('No Sites listed in the Settings tab.');
+  return { pin: map['shop pin'] || '', sites: sites };
+}
+
+function checkSite_(site, cfg) {
+  if (cfg.sites.indexOf(site) < 0) throw new Error('Unknown site: ' + site);
 }
 
 function num_(v) {
@@ -56,8 +70,8 @@ function num_(v) {
   return isNaN(n) ? null : n;
 }
 
-function site_(site) {
-  checkSite_(site);
+function site_(site, cfg) {
+  checkSite_(site, cfg);
   const sh = tab_(site);
   const last = sh.getLastRow();
   const rows = last > 1 ? sh.getRange(2, 1, last - 1, 4).getValues() : [];
@@ -66,12 +80,12 @@ function site_(site) {
     if (!String(r[1]).trim()) return;
     items.push({ row: i + 2, category: String(r[0]), item: String(r[1]), par: num_(r[2]) || 0, count: num_(r[3]) });
   });
-  return { site: site, items: items, status: status_()[site] || null };
+  return { site: site, items: items, status: status_(cfg.sites)[site] || null };
 }
 
-function save_(body) {
+function save_(body, cfg) {
   const site = body.site;
-  checkSite_(site);
+  checkSite_(site, cfg);
   const name = String(body.name || 'Unknown').slice(0, 60);
   const counts = body.counts || [];
   const sh = tab_(site);
@@ -110,29 +124,37 @@ function save_(body) {
   } finally {
     lock.releaseLock();
   }
-  return site_(site);
+  return site_(site, cfg);
 }
 
-function combined_() {
+/** Reads Combined Stock by its header names, so columns can move or sites be added. */
+function combined_(cfg) {
   const sh = tab_(COMBINED);
-  const last = sh.getLastRow();
-  const rows = last > 1 ? sh.getRange(2, 1, last - 1, 8).getValues() : [];
+  const data = sh.getDataRange().getValues();
+  const head = (data[0] || []).map(function (h) { return String(h).trim().toLowerCase(); });
+  const col = function (name) { return head.indexOf(name.toLowerCase()); };
+  const cItem = col('stock item'), cCat = col('category');
+  const cPar = col('total par'), cStock = col('total stock'), cNeed = col('need to order');
+  const cSites = cfg.sites.map(function (s) { return col(s); });
+
   const out = [];
-  rows.forEach(function (r) {
-    if (!String(r[1]).trim()) return;
+  data.slice(1).forEach(function (r) {
+    if (cItem < 0 || !String(r[cItem]).trim()) return;
     out.push({
-      category: String(r[0]), item: String(r[1]),
-      counts: [num_(r[2]), num_(r[3]), num_(r[4])],
-      par: num_(r[5]), stock: num_(r[6]), need: num_(r[7])
+      category: cCat < 0 ? '' : String(r[cCat]), item: String(r[cItem]),
+      counts: cSites.map(function (c) { return c < 0 ? null : num_(r[c]); }),
+      par: cPar < 0 ? null : num_(r[cPar]),
+      stock: cStock < 0 ? null : num_(r[cStock]),
+      need: cNeed < 0 ? null : num_(r[cNeed])
     });
   });
-  return { sites: SITES, rows: out };
+  return { sites: cfg.sites, rows: out };
 }
 
-function status_() {
+function status_(sites) {
   const props = PropertiesService.getScriptProperties();
   const out = {};
-  SITES.forEach(function (s) {
+  sites.forEach(function (s) {
     const v = props.getProperty('status_' + s);
     out[s] = v ? JSON.parse(v) : null;
   });
