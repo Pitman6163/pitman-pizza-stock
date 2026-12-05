@@ -15,7 +15,7 @@ const COMBINED = 'Combined Stock';
 const LOG = 'Count Log';
 
 // Columns on each site tab: A Category, B Stock item, C Par level, D In stock
-const COL_ITEM = 2, COL_COUNT = 4;
+const COL_ITEM = 2, COL_PAR = 3, COL_COUNT = 4;
 
 function doGet() {
   return json_({ ok: true, data: 'Pitman Pizza stock take is running.' });
@@ -29,6 +29,7 @@ function doPost(e) {
     if (String(body.pin || '').trim() !== cfg.pin) throw new Error('Wrong PIN');
 
     switch (body.action) {
+      case 'version':  return json_({ ok: true, data: { version: 2 } });
       case 'status':   return json_({ ok: true, data: { sites: cfg.sites, status: status_(cfg.sites) } });
       case 'site':     return json_({ ok: true, data: site_(body.site, cfg) });
       case 'save':     return json_({ ok: true, data: save_(body, cfg) });
@@ -88,6 +89,8 @@ function save_(body, cfg) {
   checkSite_(site, cfg);
   const name = String(body.name || 'Unknown').slice(0, 60);
   const counts = body.counts || [];
+  const isPar = body.field === "par";          // "par" edits Par level, otherwise In stock
+  const col = isPar ? COL_PAR : COL_COUNT;
   const sh = tab_(site);
 
   const lock = LockService.getScriptLock();
@@ -102,22 +105,22 @@ function save_(body, cfg) {
       if (!(row >= 2 && row <= last) || String(names[row - 2][0]) !== String(c.item)) {
         throw new Error('The sheet has changed since you opened it ("' + c.item + '"). Refresh and try again.');
       }
-      let v = '';
+      let v = isPar ? 0 : '';
       if (c.count !== null && c.count !== '' && c.count !== undefined) {
         v = Number(c.count);
-        if (isNaN(v) || v < 0) throw new Error('Bad count for ' + c.item);
+        if (isNaN(v) || v < 0) throw new Error((isPar ? "Bad par level for " : "Bad count for ") + c.item);
       }
       return { row: row, item: c.item, value: v };
     });
 
     const now = new Date();
-    writes.forEach(function (w) { sh.getRange(w.row, COL_COUNT).setValue(w.value); });
+    writes.forEach(function (w) { sh.getRange(w.row, col).setValue(w.value); });
 
     if (writes.length) {
       const log = logTab_();
       log.getRange(log.getLastRow() + 1, 1, writes.length, 5)
-        .setValues(writes.map(function (w) { return [now, name, site, w.item, w.value]; }));
-      PropertiesService.getScriptProperties().setProperty('status_' + site,
+        .setValues(writes.map(function (w) { return [now, name, site, isPar ? "Par level: " + w.item : w.item, w.value]; }));
+      if (!isPar) PropertiesService.getScriptProperties().setProperty('status_' + site,
         JSON.stringify({ by: name, at: now.toISOString(), n: writes.length }));
     }
     SpreadsheetApp.flush();
