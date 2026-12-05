@@ -22,7 +22,9 @@
   button.secondary { background: var(--todo-bg); color: var(--text); }
   button.link { background: none; color: var(--brand); padding: 4px 6px; font-weight: 500; }
   input { font: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fff; color: var(--text); }
-  input:focus { outline: 2px solid var(--brand); outline-offset: -1px; }
+  input:focus, select:focus { outline: 2px solid var(--brand); outline-offset: -1px; }
+  select { font: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fff; color: var(--text); }
+  .sitepick { margin-bottom: 12px; flex-wrap: wrap; }
   [hidden] { display: none !important; }
 
   /* Login */
@@ -137,6 +139,8 @@
 const CFG = window.STOCK_CONFIG || {};
 const DEMO = !CFG.SCRIPT_URL;
 const ORDER = "Order list";
+const PARS = "⚙️ Par levels";
+const allTabs = () => SITES.concat(ORDER, PARS);
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 let SITES = load("sites", ["Bedlington", "Morpeth", "Bunker"]);   // refreshed from the sheet's Settings tab
@@ -150,6 +154,8 @@ const cache = {};                           // site -> { items, status }
 const edits = load("edits", {});            // site -> { row: count|null } not yet saved
 let filter = "all", search = "";
 let rowEls = [];
+let parSite = localStorage.getItem("parSite") || null;  // location shown on the Par levels page
+const parEdits = {};                                     // site -> { row: par } not yet saved
 
 const persistEdits = () => localStorage.setItem("edits", JSON.stringify(edits));
 const round = n => Math.round(n * 100) / 100;
@@ -210,11 +216,16 @@ const demo = (() => {
 async function demoApi(action, x) {
   await new Promise(r => setTimeout(r, 250));
   if (action === "status") return { sites: SITES, status: {} };
+  if (action === "version") return { version: 2 };
   if (action === "site") return structuredClone(demo[x.site]);
   if (action === "save") {
     const d = demo[x.site];
+    if (x.field === "par") {
+      x.counts.forEach(c => { const it = d.items.find(i => i.row === c.row); if (it) it.par = c.count ?? 0; });
+      return structuredClone(d);
+    }
     x.counts.forEach(c => { const it = d.items.find(i => i.row === c.row); if (it) it.count = c.count; });
-    d.status = { by: auth.name, at: new Date().toISOString(), n: x.counts.length };
+    d.status ={ by: auth.name, at: new Date().toISOString(), n: x.counts.length };
     return structuredClone(d);
   }
   if (action === "combined") {
@@ -251,22 +262,26 @@ function showApp() {
   $("login").hidden = true; $("app").hidden = false;
   $("whoName").textContent = auth.name;
   $("demoBanner").hidden = !DEMO;
-  openTab(SITES.concat(ORDER).includes(current) ? current : SITES[0]);
+  openTab(allTabs().includes(current) ? current : SITES[0]);
   // Pick up shop-list changes made in the sheet since last visit.
   api("status").then(d => {
     const before = JSON.stringify(SITES);
     setSites(d.sites);
-    if (JSON.stringify(SITES) !== before) openTab(SITES.concat(ORDER).includes(current) ? current : SITES[0]);
+    if (JSON.stringify(SITES) !== before) openTab(allTabs().includes(current) ? current : SITES[0]);
   }).catch(() => {});
 }
 
 /* ---------- Tabs ---------- */
 function renderTabs() {
-  $("tabs").replaceChildren(...SITES.concat(ORDER).map(name => {
-    const n = Object.keys(edits[name] || {}).length;
+  $("tabs").replaceChildren(...allTabs().map(name => {
+    const n = name === PARS
+      ? Object.values(parEdits).reduce((a, e) => a + Object.keys(e).length, 0)
+      : Object.keys(edits[name] || {}).length;
     return el("button", { class: name === current ? "active" : "", onclick: () => openTab(name) },
       name + (n ? ` (${n})` : ""));
   }));
+  const active = $("tabs").querySelector(".active");
+  if (active) $("tabs").scrollLeft = active.offsetLeft - ($("tabs").clientWidth - active.offsetWidth) / 2;
 }
 
 async function openTab(name, force) {
@@ -274,6 +289,7 @@ async function openTab(name, force) {
   renderTabs(); updateSaveBar();
   window.scrollTo(0, 0);
   if (name === ORDER) return renderOrder();
+  if (name === PARS) return renderPars();
   if (!cache[name] || force) {
     $("view").replaceChildren(el("div", { class: "loading" }, "Loading " + name + "…"));
     try { cache[name] = await api("site", { site: name }); }
@@ -380,7 +396,7 @@ function rowEl(site, it) {
 }
 
 function updateSummary() {
-  if (current === ORDER || !rowEls.length) return;
+  if (!SITES.includes(current) || !rowEls.length) return;
   const total = rowEls.length;
   const counted = rowEls.filter(r => r._val() != null).length;
   const low = rowEls.filter(r => r.dataset.state === "low").length;
@@ -409,9 +425,11 @@ function applyFilter() {
 }
 
 function updateSaveBar() {
-  const n = current === ORDER ? 0 : Object.keys(edits[current] || {}).length;
+  const n = current === PARS ? Object.keys(parEdits[parSite] || {}).length
+    : SITES.includes(current) ? Object.keys(edits[current] || {}).length : 0;
   $("savebar").hidden = n === 0;
   $("saveMsg").textContent = `${n} change${n === 1 ? "" : "s"} not saved`;
+  if (!$("saveBtn").disabled) $("saveBtn").textContent = current === PARS ? "Save par levels" : "Save counts";
 }
 
 async function sendCounts(site, counts, msg) {
@@ -428,6 +446,7 @@ async function sendCounts(site, counts, msg) {
 }
 
 $("saveBtn").onclick = () => {
+  if (current === PARS) return savePars();
   const site = current, ed = edits[site] || {};
   const counts = Object.keys(ed).map(row => {
     const it = cache[site].items.find(i => i.row === Number(row));
@@ -437,6 +456,10 @@ $("saveBtn").onclick = () => {
 };
 
 $("discardBtn").onclick = () => {
+  if (current === PARS) {
+    if (!confirm("Undo your unsaved par level changes for " + parSite + "?")) return;
+    parEdits[parSite] = {}; renderTabs(); return renderPars();
+  }
   if (!confirm("Undo your unsaved changes for " + current + "?")) return;
   edits[current] = {}; persistEdits(); renderSite(current);
 };
@@ -446,6 +469,122 @@ function clearSite(site) {
   const counts = cache[site].items.filter(it => it.count != null).map(it => ({ row: it.row, item: it.item, count: null }));
   if (!counts.length) { edits[site] = {}; persistEdits(); renderSite(site); return toast("Already clear"); }
   sendCounts(site, counts, `${site} cleared, ready for a new count`);
+}
+
+/* ---------- Par levels (settings) ---------- */
+async function renderPars(force) {
+  if (!SITES.includes(parSite)) parSite = SITES[0];
+  const site = parSite;
+  if (!cache[site] || force) {
+    $("view").replaceChildren(el("div", { class: "loading" }, "Loading " + site + " par levels…"));
+    try { cache[site] = await api("site", { site }); }
+    catch (err) { return showError(err, () => renderPars(true)); }
+    if (current !== PARS || parSite !== site) return;
+  }
+  const data = cache[site];
+  const pe = parEdits[site] ||= {};
+  const refreshUi = () => { updateSaveBar(); renderTabs(); };
+
+  const picker = el("div", { class: "chips sitepick" }, ...SITES.map(s =>
+    el("button", { class: s === site ? "on" : "", onclick: () => {
+      parSite = s; localStorage.setItem("parSite", s); renderPars(); refreshUi();
+    } }, s + (Object.keys(parEdits[s] || {}).length ? " •" : ""))));
+
+  const copySel = el("select", { "aria-label": "Copy par levels from another location" },
+    el("option", { value: "" }, "Copy par levels from…"),
+    ...SITES.filter(s => s !== site).map(s => el("option", { value: s }, s)));
+  copySel.onchange = async () => {
+    const from = copySel.value;
+    if (!from) return;
+    copySel.disabled = true;
+    try { if (!cache[from]) cache[from] = await api("site", { site: from }); }
+    catch (err) { copySel.disabled = false; return toast(err.message, true); }
+    const byName = new Map(cache[from].items.map(i => [i.item.trim().toLowerCase(), i.par]));
+    let n = 0;
+    data.items.forEach(it => {
+      const p = byName.get(it.item.trim().toLowerCase());
+      if (p == null) return;
+      if (p === it.par) delete pe[it.row]; else { pe[it.row] = p; n++; }
+    });
+    toast(n ? `Copied ${n} par level${n === 1 ? "" : "s"} from ${from}. Check them, then tap Save.`
+            : `Nothing to copy: ${site} already matches ${from}.`);
+    renderPars(); refreshUi();
+  };
+
+  const searchBox = el("input", { type: "search", placeholder: "Find an item…",
+    oninput: e => {
+      const q = e.target.value.trim().toLowerCase();
+      document.querySelectorAll(".par-row").forEach(r => r.hidden = q && !r._name.includes(q));
+      document.querySelectorAll("details.cat").forEach(d => {
+        const any = [...d.querySelectorAll(".par-row")].some(r => !r.hidden);
+        d.hidden = !any; if (q && any) d.open = true;
+      });
+    } });
+
+  const byCat = new Map();
+  data.items.forEach(it => { if (!byCat.has(it.category)) byCat.set(it.category, []); byCat.get(it.category).push(it); });
+  const zeros = data.items.filter(it => (it.row in pe ? pe[it.row] : it.par) === 0).length;
+
+  const cats = [...byCat].map(([cat, items]) => el("details", { class: "cat", open: true },
+    el("summary", {}, cat, el("span", { class: "sub" }, items.length)),
+    ...items.map(it => {
+      const input = el("input", { type: "number", inputmode: "decimal", step: "any", min: "0",
+        value: fmt(it.row in pe ? pe[it.row] : it.par), "aria-label": "Par level for " + it.item });
+      const r = el("div", { class: "item par-row" + (it.row in pe ? " changed" : "") },
+        el("div", { class: "name" }, it.item,
+          el("small", {}, "In stock " + (it.count == null ? "–" : fmt(it.count)) + (it.row in pe ? ` · was ${fmt(it.par)}` : ""))),
+        el("div", { class: "stepper" },
+          el("button", { type: "button", "aria-label": "Lower par for " + it.item, onclick: () => bump(-1) }, "−"),
+          input,
+          el("button", { type: "button", "aria-label": "Raise par for " + it.item, onclick: () => bump(1) }, "+")));
+      r._name = it.item.toLowerCase();
+      const set = v => {
+        if (v === it.par) delete pe[it.row]; else pe[it.row] = v;
+        r.classList.toggle("changed", it.row in pe);
+        r.querySelector("small").textContent = "In stock " + (it.count == null ? "–" : fmt(it.count)) + (it.row in pe ? ` · was ${fmt(it.par)}` : "");
+        refreshUi();
+      };
+      const bump = d => { const v = round(Math.max(0, (it.row in pe ? pe[it.row] : it.par) + d)); input.value = fmt(v); set(v); };
+      input.addEventListener("input", () => {
+        const t = input.value.trim(), n = t === "" ? 0 : Number(t);
+        if (!isNaN(n) && n >= 0) set(round(n));
+      });
+      input.addEventListener("focus", () => input.select());
+      return r;
+    })));
+
+  $("view").replaceChildren(
+    el("div", { class: "head" },
+      el("div", {}, el("h2", {}, "Par levels"),
+        el("div", { class: "meta" }, "How much each location should keep in stock. Saves to the Par level column in the sheet.")),
+      el("button", { class: "link", onclick: () => renderPars(true) }, "↻ Refresh")),
+    picker,
+    ...(zeros ? [el("div", { class: "note" }, `${zeros} item${zeros === 1 ? " has" : "s have"} a par level of 0 at ${site}, so they'll never show as low.`)] : []),
+    el("div", { class: "controls" }, searchBox, copySel),
+    ...cats);
+}
+
+async function savePars() {
+  const site = parSite, pe = parEdits[site] || {};
+  const counts = Object.keys(pe).map(row => {
+    const it = cache[site].items.find(i => i.row === Number(row));
+    return it && { row: it.row, item: it.item, count: pe[row] };
+  }).filter(Boolean);
+  if (!counts.length) return;
+  const btn = $("saveBtn");
+  btn.disabled = true; btn.textContent = "Saving…";
+  try {
+    // Older versions of the Google script don't know about par levels and would write them
+    // into the In stock column, so make sure the script is up to date first.
+    try { await api("version"); }
+    catch { throw new Error("The Google script needs updating before par levels can be saved. Ask the manager to redeploy it."); }
+    cache[site] = await api("save", { site, field: "par", counts });
+    parEdits[site] = {};
+    if (current === PARS) renderPars();
+    toast(`Saved ${counts.length} par level${counts.length === 1 ? "" : "s"} for ${site}`);
+  } catch (err) {
+    toast(err.message, true);
+  } finally { btn.disabled = false; updateSaveBar(); renderTabs(); }
 }
 
 /* ---------- Order list (Combined Stock tab) ---------- */
